@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "lithostitched-c2me-opencl-compat",
+  "version": "0.1.1-c2me027",
+  "name": "Lithostitched C2ME OpenCL Compat",
+  "description": "C2ME 0.27 OpenCL compatibility for Lithostitched GenericFastNoiseNode.",
+  "environment": "*",
+  "entrypoints": { "main": ["local.lsc2meopencl.LithostitchedOpenCLCompat"] },
+  "depends": {
+    "fabricloader": ">=0.18",
+    "minecraft": "1.21.1",
+    "java": ">=21"
+  },
+  "suggests": {
+    "lithostitched": "*",
+    "c2me-opts-dfc": "*",
+    "c2me-opts-accel-opencl": "*"
+  }
+}
