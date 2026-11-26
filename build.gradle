@@ -1,39 +1,64 @@
 plugins {
-    id 'fabric-loom' version '1.7-SNAPSHOT'
-    id 'java'
+    id 'fabric-loom' version '1.16.3'
 }
 
 version = project.mod_version
 group = project.maven_group
-
-base {
-    archivesName = project.archives_base_name
-}
+base { archivesName = project.archives_base_name }
 
 repositories {
-    maven { url = "https://maven.fabricmc.net/" }
-    maven { url = "https://maven.architectury.dev/" }
     mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+// 发布件与恢复源码都是 intermediary；用普通编译依赖，避免二次映射。
+def c2me = providers.gradleProperty('c2meJar').map { file(it) }
+def dfc = tasks.register('extractC2meDfc', Sync) {
+    from(c2me.map { zipTree(it) })
+    include 'META-INF/jars/c2me-fabric-opts-dfc-mc1.21.1-0.4.0-alpha.0.27.jar'
+    include 'META-INF/jars/c2me-fabric-base-mc1.21.1-0.4.0-alpha.0.27-all.jar'
+    into layout.buildDirectory.dir('compile-inputs')
+    doFirst {
+        if (!c2me.isPresent()) throw new GradleException('请通过 -Pc2meJar 指定 C2ME 0.27 发行包')
+    }
 }
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.minecraft_version}+build.3"
+    mappings "net.fabricmc:intermediary:${project.minecraft_version}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-
-    // Compile against the mods installed in the client (lithostitched, c2me + opencl).
-    modCompileOnly files("D:/minecraft/Plain Craft Launcher 2/.minecraft/versions/【云游四海】WAYFARING/mods/lithostitched-1.7.12-fabric-21.1.jar")
-    modCompileOnly files("D:/minecraft/Plain Craft Launcher 2/.minecraft/versions/【云游四海】WAYFARING/mods/c2me-fabric-opts-accel-opencl-mc1.21.1-0.4.0-alpha.0.27.jar")
+    compileOnly files(dfc.map { new File(it.destinationDir, 'META-INF/jars/c2me-fabric-opts-dfc-mc1.21.1-0.4.0-alpha.0.27.jar') })
+        .builtBy(dfc)
+    compileOnly files(dfc.map { new File(it.destinationDir, 'META-INF/jars/c2me-fabric-base-mc1.21.1-0.4.0-alpha.0.27-all.jar') }).builtBy(dfc)
+    ['openClJar', 'lithostitchedJar', 'tectonicJar'].each { name ->
+        compileOnly files(providers.gradleProperty(name).map { file(it) }.orElse(providers.provider {
+            throw new GradleException("请通过 -P${name} 指定对应的原始发行件")
+        }))
+    }
 }
 
+// 注册器夹具同样需要从发行件取得其 API，以免在编译期被旧基线掩盖。
+configurations.testImplementation.extendsFrom(configurations.compileOnly)
+
 java {
+    // OpenCL 发行件使用 class 69，javac 25 读取依赖，产物仍按 Java 21 输出。
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
     withSourcesJar()
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
 }
 
 tasks.withType(JavaCompile).configureEach {
-    it.options.release = 21
-    it.options.encoding = "UTF-8"
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test', Test) {
+    // 现有注册器夹具是 main 程序，由独立任务运行。
+    failOnNoDiscoveredTests = false
+}
+
+tasks.register('registryHarness', JavaExec) {
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'RegistryHarness'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
